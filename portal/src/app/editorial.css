@@ -237,9 +237,3 @@ html.dark .theme-toggle-hint-arrow {
 @media (prefers-reduced-motion: reduce) {
   html .animate-ticker { overflow-x: auto; }
 }
-
-::highlight(narration) {
-  background-color: #ffe681;
-  color: #18181b;
-  text-shadow: 0 0 7px #ffcb36;
-}
