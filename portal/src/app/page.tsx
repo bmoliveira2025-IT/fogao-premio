@@ -5,9 +5,8 @@ import FeaturedCard from '@/components/FeaturedCard';
 import CompactNewsCard from '@/components/CompactNewsCard';
 import ModernMatchCard from '@/components/ModernMatchCard';
 import CupMatchCard from '@/components/CupMatchCard';
-import SmartNewsFeed from '@/components/SmartNewsFeed';
+import NewsContent from '@/components/NewsContent';
 import LeagueTable from '@/components/LeagueTable';
-import ModernInfiniteNews from '@/components/ModernInfiniteNews';
 import BreakingNewsTicker from '@/components/BreakingNewsTicker';
 import PersonalizeBanner from '@/components/PersonalizeBanner';
 import { botafogoSchedule } from '@/data/schedule';
@@ -15,7 +14,6 @@ import { botafogoSchedule } from '@/data/schedule';
 // Light Theme Components
 import MobileUserHeader from '@/components/MobileUserHeader';
 import HighlightNewsCarousel from '@/components/HighlightNewsCarousel';
-import LightNewsFilter from '@/components/LightNewsFilter';
 
 import Image from 'next/image';
 import Link from 'next/link';
@@ -208,9 +206,7 @@ export default async function Home() {
   // Slice news into sections for the new grid layout
   const heroNews = news[0] || null;
   const topFeatured = news.slice(1, 5); // 4 cards for the row below hero
-  const mainFeedNews = news.slice(5); // Main list for desktop and mobile
   const sidebarNews = news.slice(30, 36); // Extra for sidebar
-  const remainingNews = news.slice(36);
 
   // Ticker items
   const tickerItems = news.slice(0, 6).map(n => ({ id: n.id, title: n.title }));
@@ -226,7 +222,7 @@ export default async function Home() {
           <HighlightNewsCarousel news={news.slice(0, 3)} />
           
           {/* Interactive Filter and News List */}
-          <LightNewsFilter news={news.slice(3)} />
+          <NewsContent initialNews={news} layout="mobile" />
       </div>
 
       {/* DESKTOP DARK THEME */}
@@ -258,14 +254,7 @@ export default async function Home() {
               )}
 
               {/* MAIN LIST WITH TABS (Editorial Order) */}
-              <SmartNewsFeed news={mainFeedNews} />
-
-              {/* INFINITE SCROLL */}
-              {remainingNews.length > 0 && (
-                <div className="pt-4 border-t border-white/5">
-                  <ModernInfiniteNews initialNews={remainingNews} />
-                </div>
-              )}
+              <NewsContent initialNews={news} layout="desktop" />
             </div>
 
             {/* RIGHT COLUMN: SIDEBAR (4/12) */}

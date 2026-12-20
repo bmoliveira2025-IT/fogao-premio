@@ -91,11 +91,7 @@ export default function LightNewsRow({ article }: LightNewsRowProps) {
         return `${days} ${days === 1 ? 'dia' : 'dias'} atrás`;
     };
 
-    const toSentenceCase = (str: string) => {
-        if (!str) return '';
-        const cleanStr = str.replace(/\*\*/g, '').trim();
-        return cleanStr.charAt(0).toUpperCase() + cleanStr.slice(1).toLowerCase();
-    };
+
 
     return (
         <div className="editorial-card editorial-row group flex items-start gap-3 p-3 rounded-2xl bg-white border border-zinc-200/80 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:shadow-md hover:border-zinc-300 transition-all duration-200">
@@ -113,8 +109,8 @@ export default function LightNewsRow({ article }: LightNewsRowProps) {
             {/* Content */}
             <div className="editorial-row-content flex flex-col flex-grow min-w-0">
                 <Link href={`/news/${article.id}`}>
-                    <h3 className="text-zinc-900 font-bold text-base leading-[1.4] line-clamp-2 group-hover:text-amber-600 transition-colors tracking-tight">
-                        {toSentenceCase(article.title)}
+                    <h3 className="text-zinc-900 font-bold text-base sm:text-lg leading-[1.3] text-pretty group-hover:text-amber-800 transition-colors tracking-tight">
+                        {article.title.replace(/\*\*/g, '').trim()}
                     </h3>
                 </Link>
 
@@ -122,7 +118,7 @@ export default function LightNewsRow({ article }: LightNewsRowProps) {
                     <div className="flex min-w-0 shrink items-center gap-1.5">
                         <div className="flex min-w-0 items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-100 border border-zinc-200/80">
                             <SourceIcon source={article.source} className="w-3.5 h-3.5 shrink-0" />
-                            <span className="min-w-0 truncate text-[10px] font-bold text-zinc-700">
+                            <span className="min-w-0 truncate text-xs font-bold text-zinc-700">
                                 {article.source || 'Botafogo'}
                             </span>
                         </div>
