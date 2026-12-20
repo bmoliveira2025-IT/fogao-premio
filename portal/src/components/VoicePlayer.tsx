@@ -137,51 +137,76 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
         let current: SpeechSynthesisUtterance | null = null;
         let clear: (() => void) | undefined;
         let paused = false;
+        let timer: number | undefined;
+        let useDefault = Boolean(fallback);
+        let retryVoice: SpeechSynthesisVoice | undefined;
         const stop = () => {
+            window.clearTimeout(timer);
             current = null;
             paused = false;
             clear?.();
             synth.cancel();
+            setWaiting(false);
             setIsPlaying(false);
         };
-        const speak = (index: number) => {
+        const speak = (index: number, retry = false) => {
+            window.clearTimeout(timer);
             clear?.();
             const part = parts[index];
             if (!part) {
                 current = null;
+                setWaiting(false);
                 setIsPlaying(false);
                 return;
             }
             const utterance = new SpeechSynthesisUtterance(part.text);
             current = utterance;
-            const voice = chooseVoice(synth.getVoices(), saved);
-            utterance.lang = voice?.lang || 'pt-BR';
-            if (voice) utterance.voice = voice;
+            // Let the OS pick its working PT-BR engine for disabled cloud choices.
+            const selected = useDefault ? retryVoice : chooseVoice(synth.getVoices(), saved);
+            utterance.lang = selected?.lang || 'pt-BR';
+            if (selected) utterance.voice = selected;
             setSpeed(rate);
             utterance.rate = rate;
+            const failed = () => {
+                if (current !== utterance) return;
+                stop();
+                if (retry) {
+                    setError(true);
+                    return;
+                }
+                useDefault = true;
+                retryVoice = selected ? undefined : synth.getVoices().find(v =>
+                    v.localService && /^pt[-_]br/i.test(v.lang));
+                speak(index, true);
+            };
             utterance.onstart = () => {
-                if (current === utterance) clear = illuminate(part.range);
+                if (current !== utterance) return;
+                window.clearTimeout(timer);
+                setWaiting(false);
+                setIsPlaying(true);
+                clear = illuminate(part.range);
             };
             utterance.onend = () => {
                 if (current === utterance) speak(index + 1);
             };
-            utterance.onerror = () => {
-                if (current !== utterance) return;
-                stop();
-                setError(true);
-            };
+            utterance.onerror = failed;
             setError(false);
-            setIsPlaying(true);
-            synth.speak(utterance);
+            if (index === 0 || retry) setWaiting(true);
+            timer = window.setTimeout(failed, 5000);
+            try { synth.speak(utterance); } catch { failed(); }
         };
         controls.current = {stop, toggle() {
             if (!current) return speak(0);
             if (paused) synth.resume();
-            else synth.pause();
+            else {
+                window.clearTimeout(timer);
+                synth.pause();
+            }
             paused = !paused;
             setIsPlaying(!paused);
         }};
         startRef.current = () => {
+            if (synth.speaking || synth.pending) synth.cancel();
             if (synth.paused) synth.resume();
             speak(0);
         };
@@ -207,7 +232,7 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
   text-shadow: 0 0 7px #ffcb36;
 }`}</style>
             <div className="bg-zinc-900 backdrop-blur-xl border border-premium-gold/15 rounded-xl p-3 shadow-2xl">
-                <p role="status" className="mb-2 text-xs text-amber-200 empty:hidden">{waiting ? "Preparando narração…" : fallback || (needsTap ? "Toque em reproduzir para ouvir." : "")}</p>
+                <p role="status" className="mb-2 text-xs text-amber-200 empty:hidden">{error ? "Não foi possível iniciar a voz. Confira a síntese de fala em português no aparelho." : waiting ? "Preparando narração…" : fallback || (needsTap ? "Toque em reproduzir para ouvir." : "")}</p>
                 <div className="flex items-center justify-between">
 
                 <div className="flex items-center space-x-3">
