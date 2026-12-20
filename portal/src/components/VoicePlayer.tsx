@@ -121,7 +121,7 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
             };
             return () => { startRef.current = null; controls.current = null; stop(); };
         }
-        if (!window.speechSynthesis) {
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
             queueMicrotask(() => setError(true));
             return;
         }
@@ -138,10 +138,16 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
         let clear: (() => void) | undefined;
         let paused = false;
         let timer: number | undefined;
-        let useDefault = Boolean(fallback);
-        let retryVoice: SpeechSynthesisVoice | undefined;
-        const stop = () => {
+        let activeIndex = 0;
+        let recoveredVoice: SpeechSynthesisVoice | null | undefined;
+        let pendingRetry: (() => void) | undefined;
+        const clearRetry = () => {
+            if (pendingRetry) synth.removeEventListener("voiceschanged", pendingRetry);
+            pendingRetry = undefined;
             window.clearTimeout(timer);
+        };
+        const stop = () => {
+            clearRetry();
             current = null;
             paused = false;
             clear?.();
@@ -150,7 +156,8 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
             setIsPlaying(false);
         };
         const speak = (index: number, retry = false) => {
-            window.clearTimeout(timer);
+            clearRetry();
+            activeIndex = index;
             clear?.();
             const part = parts[index];
             if (!part) {
@@ -161,49 +168,88 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
             }
             const utterance = new SpeechSynthesisUtterance(part.text);
             current = utterance;
-            // Let the OS pick its working PT-BR engine for disabled cloud choices.
-            const selected = useDefault ? retryVoice : chooseVoice(synth.getVoices(), saved);
-            utterance.lang = selected?.lang || 'pt-BR';
+            const voices = synth.getVoices();
+            const local = voices.filter(v => v.localService && /^pt[-_]br/i.test(v.lang));
+            const selected = recoveredVoice !== undefined ? recoveredVoice :
+                fallback ? chooseVoice(local, null) : chooseVoice(voices, saved);
+            utterance.lang = selected?.lang.replace('_', '-') || 'pt-BR';
             if (selected) utterance.voice = selected;
             setSpeed(rate);
             utterance.rate = rate;
-            const failed = () => {
+            let started = false;
+            const failed = (reason?: string) => {
                 if (current !== utterance) return;
+                if (paused) {
+                    current = null;
+                    return;
+                }
                 stop();
+                if (reason === 'not-allowed') {
+                    setNeedsTap(true);
+                    return;
+                }
                 if (retry) {
                     setError(true);
                     return;
                 }
-                useDefault = true;
-                retryVoice = selected ? undefined : synth.getVoices().find(v =>
-                    v.localService && /^pt[-_]br/i.test(v.lang));
-                speak(index, true);
+                // Some engines report an empty list on the first tap. Retry once
+                // when voices arrive, or use the platform default after a delay.
+                setWaiting(true);
+                const retryWhenReady = () => {
+                    if (pendingRetry !== retryWhenReady) return;
+                    clearRetry();
+                    recoveredVoice = selected ? null : chooseVoice(
+                        synth.getVoices().filter(v => v.localService), null
+                    ) ?? null;
+                    speak(index, true);
+                };
+                pendingRetry = retryWhenReady;
+                if (!voices.length) synth.addEventListener('voiceschanged', retryWhenReady);
+                timer = window.setTimeout(retryWhenReady, voices.length ? 120 : 1000);
             };
             utterance.onstart = () => {
-                if (current !== utterance) return;
+                if (current !== utterance || paused) return;
+                started = true;
                 window.clearTimeout(timer);
                 setWaiting(false);
                 setIsPlaying(true);
                 clear = illuminate(part.range);
             };
             utterance.onend = () => {
-                if (current === utterance) speak(index + 1);
+                if (current !== utterance) return;
+                if (paused) {
+                    current = null;
+                    return;
+                }
+                if (!started) return failed();
+                speak(index + 1);
             };
-            utterance.onerror = failed;
+            utterance.onerror = event => failed(event.error);
+            setNeedsTap(false);
             setError(false);
             if (index === 0 || retry) setWaiting(true);
-            timer = window.setTimeout(failed, 5000);
+            timer = window.setTimeout(() => failed(), 5000);
             try { synth.speak(utterance); } catch { failed(); }
         };
         controls.current = {stop, toggle() {
-            if (!current) return speak(0);
-            if (paused) synth.resume();
-            else {
-                window.clearTimeout(timer);
-                synth.pause();
+            if (paused || !current) {
+                paused = false;
+                const resume = current && synth.paused;
+                if (synth.paused) synth.resume();
+                if (resume) {
+                    setIsPlaying(true);
+                } else {
+                    // Android can end the utterance on pause instead of suspending it.
+                    current = null;
+                    if (synth.speaking || synth.pending) synth.cancel();
+                    speak(activeIndex < parts.length ? activeIndex : 0);
+                }
+                return;
             }
-            paused = !paused;
-            setIsPlaying(!paused);
+            paused = true;
+            window.clearTimeout(timer);
+            synth.pause();
+            setIsPlaying(false);
         }};
         startRef.current = () => {
             if (synth.speaking || synth.pending) synth.cancel();
@@ -232,7 +278,7 @@ export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRe
   text-shadow: 0 0 7px #ffcb36;
 }`}</style>
             <div className="bg-zinc-900 backdrop-blur-xl border border-premium-gold/15 rounded-xl p-3 shadow-2xl">
-                <p role="status" className="mb-2 text-xs text-amber-200 empty:hidden">{error ? "Não foi possível iniciar a voz. Confira a síntese de fala em português no aparelho." : waiting ? "Preparando narração…" : fallback || (needsTap ? "Toque em reproduzir para ouvir." : "")}</p>
+                <p role="status" className="mb-2 text-xs text-amber-200 empty:hidden">{error ? "Não foi possível iniciar a voz. Confira a síntese de fala em português no aparelho." : waiting ? "Preparando narração…" : needsTap ? "Toque em reproduzir para liberar o áudio." : fallback}</p>
                 <div className="flex items-center justify-between">
 
                 <div className="flex items-center space-x-3">

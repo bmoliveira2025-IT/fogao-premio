@@ -24,6 +24,10 @@ export default function ArticleView({ cloudEnabled, article, nextMatch, relatedN
     const [pointsAwarded, setPointsAwarded] = useState(false);
     
     const [showVoice, setShowVoice] = useState(false);
+    // Start loading the device voice list before the tap, without playing audio.
+    useEffect(() => {
+        window.speechSynthesis?.getVoices();
+    }, []);
     const startVoice = useRef<(() => void) | null>(null);
     const toggleVoice = () => {
         if (showVoice) {
