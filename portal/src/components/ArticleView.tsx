@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Share2, Headphones, Bookmark, MoreHorizontal, X, ZoomIn } from 'lucide-react';
@@ -15,11 +15,7 @@ import { getSafeImageSrc } from '@/lib/images';
 import { useAuth } from '@/context/AuthContext';
 import { detectCategoryKey, cleanMarkdown } from '@/lib/news-utils';
 
-const toSentenceCase = (str: string) => {
-    if (!str) return '';
-    const cleanStr = cleanMarkdown(str);
-    return cleanStr.charAt(0).toUpperCase() + cleanStr.slice(1).toLowerCase();
-};
+
 
 export default function ArticleView({ article, nextMatch, relatedNews = [] }: { article: any, nextMatch: any, relatedNews?: any[] }) {
     const router = useRouter();
@@ -49,27 +45,10 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
     }, [isImageOpen]);
 
     const paragraphs = article.content?.split('\n') || [article.summary || "Conteúdo não disponível."];
-    const safeTitle = article.title || '';
-    const titleLength = safeTitle.length + 2;
-    const fullText = `${safeTitle}. ${paragraphs.join('. ')}`;
-    const [readingCharIndex, setReadingCharIndex] = useState(-1);
+    const titleRef = useRef<HTMLHeadingElement>(null);
+    const bodyRef = useRef<HTMLElement>(null);
     const readTime = Math.max(1, Math.round(paragraphs.join(' ').split(' ').length / 200));
 
-    const getActiveParagraphIndex = (charIndex: number) => {
-        if (charIndex === -1) return -1;
-        if (charIndex < titleLength) return -2;
-        let currentOffset = titleLength;
-        for (let i = 0; i < paragraphs.length; i++) {
-            const pLength = paragraphs[i].length;
-            if (charIndex >= currentOffset && charIndex < currentOffset + pLength + 2) {
-                return i;
-            }
-            currentOffset += pLength + 2;
-        }
-        return -1;
-    };
-
-    const activeParagraphIndex = getActiveParagraphIndex(readingCharIndex);
     const categoryKey = detectCategoryKey(article.title || '');
 
     const handleShare = async () => {
@@ -130,7 +109,7 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
                     </div>
                 </div>
                 <span className="mb-3 inline-flex text-[11px] font-extrabold uppercase tracking-[0.14em] text-amber-700">{categoryKey || 'Futebol'}</span>
-                <h1 className="max-w-3xl text-[30px] font-black leading-[1.08] tracking-[-0.03em] text-zinc-950 sm:text-[38px] md:text-[48px]">{toSentenceCase(article.title)}</h1>
+                <h1 ref={titleRef} className="max-w-3xl text-[30px] font-black leading-[1.08] tracking-[-0.03em] text-zinc-950 sm:text-[38px] md:text-[48px]">{cleanMarkdown(article.title).replace(/[*＊]/g, '')}</h1>
                 {article.summary && <p className="mt-4 max-w-3xl text-base leading-7 text-zinc-600 sm:text-lg">{cleanMarkdown(article.summary)}</p>}
                 <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-zinc-500 sm:text-sm">
                     <span>{article.source || 'Redação Fogão 360°'}</span><span>·</span><span>{timeAgoStr(article.created_at)}</span><span>·</span><span>{readTime} min de leitura</span>
@@ -176,22 +155,20 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
                 {/* ARTICLE CONTENT */}
                 <div className="flex gap-8 relative">
                     <div className="flex-1 min-w-0">
-                        <article className="prose prose-lg max-w-none text-zinc-800">
+                        <article ref={bodyRef} className="prose prose-lg max-w-none text-zinc-800">
                             {article.category === "Resumo Diário" || article.category === "Giro do Fogão" ? (
-                                <div dangerouslySetInnerHTML={{ __html: article.content }} />
+                                <div data-narration dangerouslySetInnerHTML={{ __html: article.content }} />
                             ) : article.is_premium ? (
                                 <PremiumGuard>
                                     <ArticleReader
                                         paragraphs={paragraphs}
                                         isPremium={article.is_premium || article.title.includes('Análise')}
-                                        activeParagraphIndex={activeParagraphIndex}
                                     />
                                 </PremiumGuard>
                             ) : (
                                 <ArticleReader
                                     paragraphs={paragraphs}
                                     isPremium={false}
-                                    activeParagraphIndex={activeParagraphIndex}
                                 />
                             )}
                         </article>
@@ -250,9 +227,10 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
             <AnimatePresence>
                 {showVoice && (
                     <VoicePlayer
-                        text={fullText}
-                        onClose={() => { setShowVoice(false); setReadingCharIndex(-1); }}
-                        onProgress={setReadingCharIndex}
+                        key={article.id}
+                        titleRef={titleRef}
+                        bodyRef={bodyRef}
+                        onClose={() => setShowVoice(false)}
                     />
                 )}
             </AnimatePresence>

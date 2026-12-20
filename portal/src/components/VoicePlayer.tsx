@@ -1,123 +1,120 @@
 "use client";
 
-import { useState, useEffect, useRef } from 'react';
-import { Play, Pause, X, Volume2, FastForward, Rewind } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useRef, type RefObject } from 'react';
+import { Play, Pause, X, Volume2 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { chooseVoice, narration } from '@/lib/narration';
 
 interface VoicePlayerProps {
-    text: string;
+    titleRef: RefObject<HTMLElement | null>;
+    bodyRef: RefObject<HTMLElement | null>;
     onClose: () => void;
-    onProgress?: (charIndex: number) => void;
 }
 
-export default function VoicePlayer({ text, onClose, onProgress }: VoicePlayerProps) {
+function illuminate(range: Range) {
+    const rect = range.getBoundingClientRect();
+    if (rect.top < 100 || rect.bottom > window.innerHeight - 180) {
+        window.scrollBy({top: rect.top - window.innerHeight * 0.33,
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    }
+    if ('highlights' in CSS && typeof Highlight !== 'undefined') {
+        CSS.highlights.set('narration', new Highlight(range));
+        return () => CSS.highlights.delete('narration');
+    }
+    const lines = Array.from(range.getClientRects(), r => {
+        const line = document.createElement('div');
+        Object.assign(line.style, {position:'absolute', pointerEvents:'none', zIndex:'10',
+            top:r.top + window.scrollY + 'px', left:r.left + window.scrollX + 'px',
+            width:r.width + 'px', height:r.height + 'px', background:'#ffc40055', boxShadow:'0 0 8px #ffc40077'});
+        document.body.append(line);
+        return line;
+    });
+    return () => lines.forEach(line => line.remove());
+}
+
+export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerProps) {
     const [isPlaying, setIsPlaying] = useState(false);
-    const [isPaused, setIsPaused] = useState(false);
     const [speed, setSpeed] = useState(1);
-    const [selectedVoice, setSelectedVoice] = useState<SpeechSynthesisVoice | null>(null);
-    const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+    const [error, setError] = useState(false);
+    const controls = useRef<{toggle: () => void; stop: () => void} | null>(null);
 
-    // Load Settings from LocalStorage on Mount
     useEffect(() => {
-        let hasLoaded = false;
-        const loadSettings = () => {
-            if (hasLoaded) return;
-            try {
-                const savedSpeed = localStorage.getItem('voiceSpeed');
-                if (savedSpeed) setSpeed(parseFloat(savedSpeed));
-
-                const savedVoiceName = localStorage.getItem('voiceName');
-                if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-                const available = window.speechSynthesis.getVoices();
-
-                if (available && available.length > 0) {
-                    hasLoaded = true;
-                    if ('speechSynthesis' in window) {
-                        window.speechSynthesis.onvoiceschanged = null;
-                    }
-
-                    // Try to find saved voice
-                    let voiceToUse = available.find(v => v.name === savedVoiceName);
-
-                    // Fallback to first PT-BR
-                    if (!voiceToUse) {
-                        voiceToUse = available.find(v => v.lang.toLowerCase().includes('pt') || v.lang.toLowerCase().includes('br'));
-                    }
-
-                    // Fallback to default
-                    if (!voiceToUse) {
-                        voiceToUse = available[0];
-                    }
-
-                    setSelectedVoice(voiceToUse || null);
-                }
-            } catch (err) {
-                console.warn('VoicePlayer speech init error:', err);
-            }
-        };
-
-        loadSettings();
-        if (!hasLoaded && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-            window.speechSynthesis.onvoiceschanged = loadSettings;
+        if (!window.speechSynthesis || !titleRef.current || !bodyRef.current) {
+            setError(true);
+            return;
         }
-
+        const synth = window.speechSynthesis;
+        const parts = narration(titleRef.current, bodyRef.current);
+        let rate = 1;
+        let saved = null as string | null;
+        try {
+            rate = Number(localStorage.getItem('voiceSpeed')) || 1;
+            saved = localStorage.getItem('voiceName');
+        } catch { /* Browser storage disabled */ }
+        setSpeed(rate);
+        let current: SpeechSynthesisUtterance | null = null;
+        let clear: (() => void) | undefined;
+        let paused = false;
+        let started = false;
+        const stop = () => {
+            started = true;
+            current = null;
+            paused = false;
+            clear?.();
+            synth.cancel();
+            setIsPlaying(false);
+        };
+        const speak = (index: number) => {
+            clear?.();
+            const part = parts[index];
+            if (!part) {
+                current = null;
+                setIsPlaying(false);
+                return;
+            }
+            const utterance = new SpeechSynthesisUtterance(part.text);
+            current = utterance;
+            const voice = chooseVoice(synth.getVoices(), saved);
+            utterance.lang = voice?.lang || 'pt-BR';
+            if (voice) utterance.voice = voice;
+            utterance.rate = rate;
+            utterance.onstart = () => {
+                if (current === utterance) clear = illuminate(part.range);
+            };
+            utterance.onend = () => {
+                if (current === utterance) speak(index + 1);
+            };
+            utterance.onerror = () => {
+                if (current !== utterance) return;
+                stop();
+                setError(true);
+            };
+            setError(false);
+            setIsPlaying(true);
+            synth.speak(utterance);
+        };
+        const start = () => {
+            if (started) return;
+            started = true;
+            speak(0);
+        };
+        controls.current = {stop, toggle() {
+            started = true;
+            if (!current) return speak(0);
+            if (paused) synth.resume();
+            else synth.pause();
+            paused = !paused;
+            setIsPlaying(!paused);
+        }};
+        const timer = window.setTimeout(start, synth.getVoices().length ? 0 : 550);
+        synth.addEventListener('voiceschanged', start);
         return () => {
-            hasLoaded = true;
-            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                window.speechSynthesis.onvoiceschanged = null;
-                window.speechSynthesis.cancel();
-            }
+            window.clearTimeout(timer);
+            synth.removeEventListener('voiceschanged', start);
+            controls.current = null;
+            stop();
         };
-    }, []);
-
-    const togglePlay = () => {
-        if (isPlaying) {
-            window.speechSynthesis.pause();
-            setIsPaused(true);
-            setIsPlaying(false);
-        } else {
-            if (isPaused) {
-                window.speechSynthesis.resume();
-                setIsPaused(false);
-                setIsPlaying(true);
-            } else {
-                startSpeaking();
-            }
-        }
-    };
-
-    const startSpeaking = () => {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        if (selectedVoice) utterance.voice = selectedVoice;
-        utterance.rate = speed;
-        utterance.pitch = 1;
-
-        utterance.onend = () => {
-            setIsPlaying(false);
-            setIsPaused(false);
-            if (onProgress) onProgress(0);
-        };
-
-        utterance.onboundary = (event) => {
-            if (onProgress) onProgress(event.charIndex);
-        };
-
-        utteranceRef.current = utterance;
-        window.speechSynthesis.speak(utterance);
-        setIsPlaying(true);
-        setIsPaused(false);
-    };
-
-    // Auto-start when component mounts and voice is ready (optional, but good for UX)
-    // For now we wait for user to click play or use the auto-play passed as prop if needed.
-    // Let's just play automatically if the user opened the player (implied intent)
-    useEffect(() => {
-        if (selectedVoice && !isPlaying && !isPaused) {
-            startSpeaking();
-        }
-    }, [selectedVoice]);
-
+    }, [titleRef, bodyRef]);
 
     return (
         <motion.div
@@ -133,14 +130,14 @@ export default function VoicePlayer({ text, onClose, onProgress }: VoicePlayerPr
                         <Volume2 size={16} className="text-black" />
                     </div>
                     <div>
-                        <h4 className="text-[10px] font-black text-white uppercase tracking-widest">Lendo Notícia</h4>
+                        <h4 className="text-[10px] font-black text-white uppercase tracking-widest">{error ? 'Áudio indisponível' : isPlaying ? 'Lendo notícia' : 'Ouvir notícia'}</h4>
                         <span className="text-[9px] text-white/40 font-medium">Velocidade {speed}x</span>
                     </div>
                 </div>
 
                 <div className="flex items-center space-x-2">
                     <button
-                        onClick={togglePlay}
+                        aria-label={isPlaying ? "Pausar leitura" : "Ouvir notícia"} onClick={() => controls.current?.toggle()}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors text-white"
                     >
                         {isPlaying ? <Pause size={14} className="fill-white" /> : <Play size={14} className="fill-white ml-0.5" />}
@@ -149,10 +146,10 @@ export default function VoicePlayer({ text, onClose, onProgress }: VoicePlayerPr
                     <div className="w-px h-6 bg-premium-gold/20 mx-1"></div>
 
                     <button
-                        onClick={() => { window.speechSynthesis.cancel(); onClose(); }}
+                        onClick={() => { controls.current?.stop(); onClose(); }}
                         className="w-8 h-8 rounded-full hover:bg-red-500/20 flex items-center justify-center transition-colors text-white/40 hover:text-red-400"
                     >
-                        <X size={16} />
+                        <X size={16} aria-label="Fechar leitura" />
                     </button>
                 </div>
 

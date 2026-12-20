@@ -7,10 +7,10 @@ import PremiumLockOverlay from '@/components/PremiumLockOverlay';
 interface ArticleReaderProps {
     paragraphs: string[];
     isPremium: boolean;
-    activeParagraphIndex?: number;
+
 }
 
-export default function ArticleReader({ paragraphs, isPremium, activeParagraphIndex = -1 }: ArticleReaderProps) {
+export default function ArticleReader({ paragraphs, isPremium }: ArticleReaderProps) {
     const [user, setUser] = useState<any>(undefined); // undefined = loading
     const [loading, setLoading] = useState(true);
 
@@ -37,7 +37,7 @@ export default function ArticleReader({ paragraphs, isPremium, activeParagraphIn
     };
 
     return (
-        <div className="article-body relative">
+        <div data-narration className="article-body relative">
             {/* Intro paragraphs */}
             {introParams.map((p, i) => (
                 <div key={i} className="mb-5 md:mb-6">
@@ -46,7 +46,7 @@ export default function ArticleReader({ paragraphs, isPremium, activeParagraphIn
                         className={`
                             text-zinc-800 leading-[1.8] font-normal tracking-[0.01em] transition-all duration-300
                             ${i === 0 ? 'text-[18px] md:text-[21px] text-zinc-900 font-medium leading-[1.75]' : ''}
-                            ${activeParagraphIndex === i ? 'bg-amber-500/10 border-l-4 border-amber-500 pl-4 py-2 -ml-4 rounded-r-xl' : ''}
+
                         `}
                         dangerouslySetInnerHTML={{ __html: formatParagraph(p) }}
                     />
@@ -79,7 +79,7 @@ export default function ArticleReader({ paragraphs, isPremium, activeParagraphIn
                                         style={{ fontSize: 'calc(17px * var(--font-scale, 1))' }}
                                         className={`
                                             text-zinc-800 leading-[1.8] font-normal tracking-[0.01em] transition-all duration-300
-                                            ${activeParagraphIndex === actualIndex ? 'bg-amber-500/10 border-l-4 border-amber-500 pl-4 py-2 -ml-4 rounded-r-xl' : ''}
+
                                         `}
                                         dangerouslySetInnerHTML={{ __html: formatParagraph(p) }}
                                     />
