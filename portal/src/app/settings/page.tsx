@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Key, Mail, Trash2, User as UserIcon, ShieldAlert, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -40,8 +40,8 @@ export default function SettingsPage() {
         try {
             await deleteUser(user);
             router.push('/login');
-        } catch (err: any) {
-            if (err.code === 'auth/requires-recent-login') {
+        } catch (err) {
+            if (err && typeof err === 'object' && 'code' in err && err.code === 'auth/requires-recent-login') {
                 setError('Para excluir sua conta por segurança, faça login novamente e repita o processo.');
             } else {
                 setError('Erro ao excluir conta. Tente novamente mais tarde.');
@@ -75,6 +75,8 @@ export default function SettingsPage() {
             </div>
 
             <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
+
+                <VoiceSettings />
 
                 {/* User Info */}
                 <div className="space-y-2">
@@ -205,5 +207,66 @@ export default function SettingsPage() {
 
             </div>
         </div>
+    );
+}
+
+function VoiceSettings() {
+    const [choice, setChoice] = useState('device');
+    const [names, setNames] = useState<string[]>([]);
+    const [warning, setWarning] = useState('');
+
+    useEffect(() => {
+        const synth = window.speechSynthesis;
+        const refresh = () => {
+            const voices = synth?.getVoices().filter(v => /^pt([-_]|$)/i.test(v.lang)) ?? [];
+            const available = Array.from(new Set(voices.map(v => v.name)));
+            setNames(available);
+            try {
+                const narrator = localStorage.getItem('narrator');
+                const name = localStorage.getItem('voiceName');
+                setChoice(narrator === 'Charon' || narrator === 'Kore' ? narrator :
+                    name && available.includes(name) ? 'local:' + name : 'device');
+            } catch {
+                setWarning('Não foi possível acessar as preferências deste aparelho.');
+            }
+        };
+        refresh();
+        synth?.addEventListener('voiceschanged', refresh);
+        return () => synth?.removeEventListener('voiceschanged', refresh);
+    }, []);
+
+    function selectVoice(value: string) {
+        try {
+            const cloud = value === 'Charon' || value === 'Kore';
+            if (!cloud) localStorage.setItem('voiceName', value.startsWith('local:') ? value.slice(6) : '');
+            localStorage.setItem('narrator', cloud ? value : 'device');
+            setChoice(value);
+            setWarning('');
+        } catch {
+            setWarning('Não foi possível salvar a voz neste aparelho.');
+        }
+    }
+
+    return (
+        <section id="narracao" className="scroll-mt-24 space-y-2">
+            <h2 className="px-1 text-xs font-black uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">Narração</h2>
+            <div className="space-y-3 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+                <label htmlFor="narrator" className="block text-sm font-bold text-zinc-900 dark:text-white">Voz das notícias</label>
+                <select id="narrator" value={choice} onChange={event => selectVoice(event.target.value)}
+                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-base text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white">
+                    <option value="device">Voz automática do aparelho</option>
+                    <option value="Charon">Masculina · IA</option>
+                    <option value="Kore">Feminina · IA</option>
+                    {names.length > 0 && <optgroup label="Vozes do aparelho em português">
+                        {names.map(name => <option key={name} value={'local:' + name}>{name}</option>)}
+                    </optgroup>}
+                </select>
+                <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">
+                    {warning || (choice === 'Charon' || choice === 'Kore'
+                        ? 'Se a voz de IA estiver indisponível, a leitura usará a voz do aparelho.'
+                        : 'A escolha vale para todas as notícias neste aparelho.')}
+                </p>
+            </div>
+        </section>
     );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Share2, Headphones, Bookmark, MoreHorizontal, X, ZoomIn } from 'lucide-react';
@@ -17,12 +18,22 @@ import { detectCategoryKey, cleanMarkdown } from '@/lib/news-utils';
 
 
 
-export default function ArticleView({ article, nextMatch, relatedNews = [] }: { article: any, nextMatch: any, relatedNews?: any[] }) {
+export default function ArticleView({ cloudEnabled, article, nextMatch, relatedNews = [] }: { cloudEnabled: boolean, article: any, nextMatch: any, relatedNews?: any[] }) {
     const router = useRouter();
     const { user, addPoints } = useAuth();
     const [pointsAwarded, setPointsAwarded] = useState(false);
     
     const [showVoice, setShowVoice] = useState(false);
+    const startVoice = useRef<(() => void) | null>(null);
+    const toggleVoice = () => {
+        if (showVoice) {
+            setShowVoice(false);
+            return;
+        }
+        // Keep the first playback request inside the original mobile tap.
+        flushSync(() => setShowVoice(true));
+        startVoice.current?.();
+    };
     const [showShare, setShowShare] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
     const [isImageOpen, setIsImageOpen] = useState(false);
@@ -193,7 +204,7 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
                     <div className="w-12 flex-shrink-0 relative hidden lg:block">
                         <div className="sticky top-6 flex flex-col gap-3">
                             <button 
-                                onClick={() => setShowVoice(!showVoice)} 
+                                onClick={toggleVoice}
                                 className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${showVoice ? 'bg-blue-50 border border-blue-200 text-blue-600' : 'bg-zinc-50 border border-zinc-100 text-zinc-700 hover:bg-zinc-100'}`}
                                 title="Ouvir Áudio"
                             >
@@ -216,7 +227,7 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
                 <button onClick={handleSave} aria-label={isSaved ? 'Remover notícia dos salvos' : 'Salvar notícia'} className={`flex h-11 w-11 items-center justify-center rounded-xl ${isSaved ? 'text-zinc-900 font-bold' : 'text-zinc-600'}`}>
                     <Bookmark size={20} className={isSaved ? "fill-current" : ""} />
                 </button>
-                <button onClick={() => setShowVoice(!showVoice)} aria-label={showVoice ? 'Fechar leitor de áudio' : 'Ouvir notícia'} className={`flex h-11 w-11 items-center justify-center rounded-xl ${showVoice ? 'text-blue-600 font-bold bg-blue-50' : 'text-zinc-600'}`}>
+                <button onClick={toggleVoice} aria-label={showVoice ? 'Fechar leitor de áudio' : 'Ouvir notícia'} className={`flex h-11 w-11 items-center justify-center rounded-xl ${showVoice ? 'text-blue-600 font-bold bg-blue-50' : 'text-zinc-600'}`}>
                     <Headphones size={20} />
                 </button>
                 <button onClick={handleShare} aria-label="Compartilhar notícia" className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-600">
@@ -224,16 +235,17 @@ export default function ArticleView({ article, nextMatch, relatedNews = [] }: { 
                 </button>
             </div>
 
-            <AnimatePresence>
-                {showVoice && (
+            {showVoice && (
                     <VoicePlayer
                         key={article.id}
+                        startRef={startVoice}
+                        cloudEnabled={cloudEnabled && !article.is_premium}
+                        articleId={article.id}
                         titleRef={titleRef}
                         bodyRef={bodyRef}
                         onClose={() => setShowVoice(false)}
                     />
                 )}
-            </AnimatePresence>
 
             <AnimatePresence>
                 {isImageOpen && article.image && (

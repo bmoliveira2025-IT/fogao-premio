@@ -1,11 +1,16 @@
 "use client";
 
-import { useState, useEffect, useRef, type RefObject } from 'react';
+import { useState, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Play, Pause, X, Volume2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { chooseVoice, narration } from '@/lib/narration';
 
+type Voice = 'device' | 'Charon' | 'Kore';
+
 interface VoicePlayerProps {
+    startRef: RefObject<(() => void) | null>;
+    cloudEnabled: boolean;
+    articleId: string;
     titleRef: RefObject<HTMLElement | null>;
     bodyRef: RefObject<HTMLElement | null>;
     onClose: () => void;
@@ -32,32 +37,107 @@ function illuminate(range: Range) {
     return () => lines.forEach(line => line.remove());
 }
 
-export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerProps) {
+export default function VoicePlayer({ startRef, cloudEnabled, articleId, titleRef, bodyRef, onClose }: VoicePlayerProps) {
     const [isPlaying, setIsPlaying] = useState(false);
     const [speed, setSpeed] = useState(1);
     const [error, setError] = useState(false);
     const controls = useRef<{toggle: () => void; stop: () => void} | null>(null);
 
-    useEffect(() => {
-        if (!window.speechSynthesis || !titleRef.current || !bodyRef.current) {
-            setError(true);
+    const [voice] = useState<Voice>(() => {
+        try {
+            const stored = localStorage.getItem('narrator');
+            if (stored === 'Charon' || stored === 'Kore') return stored;
+        } catch { /* Storage unavailable */ }
+        return 'device';
+    });
+    const useDevice = !cloudEnabled && voice !== 'device';
+    const [fallback, setFallback] = useState(useDevice ? 'Vozes de IA desativadas. Usando voz do aparelho.' : '');
+    const [waiting, setWaiting] = useState(cloudEnabled && voice !== 'device');
+    const [needsTap, setNeedsTap] = useState(false);
+
+    useLayoutEffect(() => {
+        if (!titleRef.current || !bodyRef.current) return;
+        const parts = narration(titleRef.current, bodyRef.current);
+
+        if (voice !== 'device' && !fallback) {
+            const controller = new AbortController();
+            const player = new Audio();
+            let url = '';
+            let clear: (() => void) | undefined;
+            let active = -1;
+            let total = 0;
+            const ends = parts.map(part => total += part.text.length + 5);
+            const stop = () => {
+                controller.abort();
+                player.pause();
+                clear?.();
+                if (url) URL.revokeObjectURL(url);
+                setIsPlaying(false);
+            };
+            const play = () => player.play().catch(() => {
+                if (!controller.signal.aborted) setNeedsTap(true);
+            });
+            const sync = () => {
+                if (!player.duration || controller.signal.aborted) return;
+                const progress = player.currentTime / player.duration * total;
+                const index = ends.findIndex(end => end > progress);
+                if (index < 0 || index === active) return;
+                clear?.();
+                active = index;
+                clear = illuminate(parts[index].range);
+            };
+            player.ontimeupdate = sync;
+            player.onplaying = () => { setNeedsTap(false); setIsPlaying(true); sync(); };
+            player.onpause = () => setIsPlaying(false);
+            player.onended = () => { clear?.(); active = -1; setIsPlaying(false); };
+            player.onerror = () => {
+                if (!controller.signal.aborted) setFallback('Falha no áudio. Usando voz do aparelho.');
+            };
+            controls.current = {stop, toggle: () => player.paused ? play() : player.pause()};
+
+            startRef.current = () => {
+                fetch('/api/narration', {
+                    method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({id:articleId, voice})
+                }).then(async response => {
+                    if (controller.signal.aborted) return;
+                    if (!response.ok) {
+                        setWaiting(false);
+                        setFallback(response.status === 503 ? 'Vozes de IA desativadas. Usando voz do aparelho.'
+                            : 'Voz de IA indisponível. Usando voz do aparelho.');
+                        return;
+                    }
+                    const blob = await response.blob();
+                    if (controller.signal.aborted) return;
+                    player.src = url = URL.createObjectURL(blob);
+                    try { player.playbackRate = Number(localStorage.getItem('voiceSpeed')) || 1; } catch {}
+                    setSpeed(player.playbackRate);
+                    play();
+                }).catch(() => {
+                    if (!controller.signal.aborted) setFallback('Sem conexão. Usando voz do aparelho.');
+                }).finally(() => {
+                    if (!controller.signal.aborted) setWaiting(false);
+                });
+            };
+            return () => { startRef.current = null; controls.current = null; stop(); };
+        }
+        if (!window.speechSynthesis) {
+            queueMicrotask(() => setError(true));
             return;
         }
         const synth = window.speechSynthesis;
-        const parts = narration(titleRef.current, bodyRef.current);
+
         let rate = 1;
         let saved = null as string | null;
         try {
             rate = Number(localStorage.getItem('voiceSpeed')) || 1;
             saved = localStorage.getItem('voiceName');
         } catch { /* Browser storage disabled */ }
-        setSpeed(rate);
+
         let current: SpeechSynthesisUtterance | null = null;
         let clear: (() => void) | undefined;
         let paused = false;
-        let started = false;
         const stop = () => {
-            started = true;
             current = null;
             paused = false;
             clear?.();
@@ -77,6 +157,7 @@ export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerP
             const voice = chooseVoice(synth.getVoices(), saved);
             utterance.lang = voice?.lang || 'pt-BR';
             if (voice) utterance.voice = voice;
+            setSpeed(rate);
             utterance.rate = rate;
             utterance.onstart = () => {
                 if (current === utterance) clear = illuminate(part.range);
@@ -93,28 +174,25 @@ export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerP
             setIsPlaying(true);
             synth.speak(utterance);
         };
-        const start = () => {
-            if (started) return;
-            started = true;
-            speak(0);
-        };
         controls.current = {stop, toggle() {
-            started = true;
             if (!current) return speak(0);
             if (paused) synth.resume();
             else synth.pause();
             paused = !paused;
             setIsPlaying(!paused);
         }};
-        const timer = window.setTimeout(start, synth.getVoices().length ? 0 : 550);
-        synth.addEventListener('voiceschanged', start);
+        startRef.current = () => {
+            if (synth.paused) synth.resume();
+            speak(0);
+        };
+        // A failed cloud request switches to native speech after the tap.
+        if (cloudEnabled && fallback) startRef.current();
         return () => {
-            window.clearTimeout(timer);
-            synth.removeEventListener('voiceschanged', start);
+            startRef.current = null;
             controls.current = null;
             stop();
         };
-    }, [titleRef, bodyRef]);
+    }, [titleRef, bodyRef, articleId, voice, fallback, startRef, cloudEnabled]);
 
     return (
         <motion.div
@@ -128,7 +206,9 @@ export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerP
   color: #18181b;
   text-shadow: 0 0 7px #ffcb36;
 }`}</style>
-            <div className="bg-zinc-900/90 backdrop-blur-xl border border-premium-gold/15 rounded-xl p-3 shadow-2xl flex items-center justify-between">
+            <div className="bg-zinc-900 backdrop-blur-xl border border-premium-gold/15 rounded-xl p-3 shadow-2xl">
+                <p role="status" className="mb-2 text-xs text-amber-200 empty:hidden">{waiting ? "Preparando narração…" : fallback || (needsTap ? "Toque em reproduzir para ouvir." : "")}</p>
+                <div className="flex items-center justify-between">
 
                 <div className="flex items-center space-x-3">
                     <div className="w-8 h-8 rounded-full bg-premium-gold flex items-center justify-center shadow-lg shadow-premium-gold/20 animate-pulse-slow">
@@ -136,13 +216,13 @@ export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerP
                     </div>
                     <div>
                         <h4 className="text-[10px] font-black text-white uppercase tracking-widest">{error ? 'Áudio indisponível' : isPlaying ? 'Lendo notícia' : 'Ouvir notícia'}</h4>
-                        <span className="text-[9px] text-white/40 font-medium">Velocidade {speed}x</span>
+                        <span className="text-[9px] text-white/80 font-medium">Velocidade {speed}x</span>
                     </div>
                 </div>
 
                 <div className="flex items-center space-x-2">
                     <button
-                        aria-label={isPlaying ? "Pausar leitura" : "Ouvir notícia"} onClick={() => controls.current?.toggle()}
+                        disabled={waiting} aria-label={isPlaying ? "Pausar leitura" : "Ouvir notícia"} onClick={() => controls.current?.toggle()}
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors text-white"
                     >
                         {isPlaying ? <Pause size={14} className="fill-white" /> : <Play size={14} className="fill-white ml-0.5" />}
@@ -158,6 +238,7 @@ export default function VoicePlayer({ titleRef, bodyRef, onClose }: VoicePlayerP
                     </button>
                 </div>
 
+            </div>
             </div>
         </motion.div>
     );

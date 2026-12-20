@@ -280,6 +280,6 @@ export default async function NewsArticle({ params }: { params: Promise<{ id: st
     relatedNews = relatedNews.sort(() => 0.5 - Math.random()).slice(0, 3);
 
     return (
-        <ArticleView article={article} nextMatch={nextMatch} relatedNews={relatedNews} />
+        <ArticleView cloudEnabled={process.env.ENABLE_CLOUD_NARRATION === 'true' && Boolean(process.env.GEMINI_API_KEY)} article={article} nextMatch={nextMatch} relatedNews={relatedNews} />
     );
 }

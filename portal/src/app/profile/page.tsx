@@ -393,13 +393,9 @@ export default function ProfilePage() {
                         <AudioSpeedControl />
                     </div>
 
-                    {/* Voice Selector */}
-                    <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                            Voz Brasileira (PT-BR)
-                        </span>
-                        <VoiceSelector />
-                    </div>
+                    <Link href="/settings#narracao" className="flex items-center justify-between py-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                        Configurar voz da narração <ChevronRight size={16} />
+                    </Link>
                 </div>
 
                 {/* 6. NOTIFICAÇÕES */}
@@ -549,94 +545,6 @@ function AudioSpeedControl() {
                     </button>
                 );
             })}
-        </div>
-    );
-}
-
-interface VoiceOption {
-    name: string;
-    lang: string;
-}
-
-function VoiceSelector() {
-    const [voices, setVoices] = useState<VoiceOption[]>([]);
-    const [selectedVoice, setSelectedVoice] = useState<string>('');
-
-    useEffect(() => {
-        if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-        let hasLoaded = false;
-
-        const populateVoices = () => {
-            if (hasLoaded) return;
-            try {
-                const available = window.speechSynthesis.getVoices();
-                if (!available || available.length === 0) return;
-
-                hasLoaded = true;
-                if ('speechSynthesis' in window) {
-                    window.speechSynthesis.onvoiceschanged = null;
-                }
-
-                const ptVoices = available.filter(
-                    v => v.lang && (v.lang.toLowerCase().includes('pt') || v.lang.toLowerCase().includes('br'))
-                );
-                const list = ptVoices.length > 0 ? ptVoices : available.slice(0, 10);
-                
-                setVoices(list.map(v => ({ name: v.name, lang: v.lang })));
-
-                const saved = localStorage.getItem('voiceName');
-                if (saved) setSelectedVoice(saved);
-            } catch (err) {
-                console.warn('Unable to load speech voices:', err);
-            }
-        };
-
-        populateVoices();
-
-        if (!hasLoaded && 'speechSynthesis' in window) {
-            window.speechSynthesis.onvoiceschanged = populateVoices;
-        }
-
-        return () => {
-            hasLoaded = true;
-            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                window.speechSynthesis.onvoiceschanged = null;
-            }
-        };
-    }, []);
-
-    const handleSelect = (voiceName: string) => {
-        try {
-            localStorage.setItem('voiceName', voiceName);
-        } catch {
-            // ignore
-        }
-        setSelectedVoice(voiceName);
-    };
-
-    return voices.length > 0 ? (
-        <div className="relative">
-            <select
-                value={selectedVoice}
-                onChange={(event) => handleSelect(event.target.value)}
-                className="w-full appearance-none rounded-2xl border border-zinc-200/90 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-800/60 px-4 py-3 text-xs font-semibold text-zinc-800 dark:text-zinc-200 outline-none focus:border-premium-gold dark:focus:border-premium-gold transition-colors"
-                aria-label="Selecionar voz em português"
-            >
-                <option value="">Voz padrão do aparelho</option>
-                {voices.map(voice => (
-                    <option key={voice.name} value={voice.name}>
-                        {voice.name} ({voice.lang})
-                    </option>
-                ))}
-            </select>
-            <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400">
-                <ChevronRight size={14} className="rotate-90" />
-            </div>
-        </div>
-    ) : (
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 px-4 py-3 text-xs text-zinc-400 italic">
-            Voz nativa do sistema em português ativa
         </div>
     );
 }
